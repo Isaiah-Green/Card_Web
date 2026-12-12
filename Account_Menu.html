@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Account Menu</title>
+    <link rel="stylesheet" href="Account_Menu.css">
+</head>
+<body>
+    <nav class="menu" aria-label="Account">
+            <a class="menu-item" href="#profile">Profile</a>
+            <a class="menu-item" href="#Collection">Collection</a>
+            <a class="menu-item" href="#Open">Open</a>
+            <a class="menu-item" href="#Upload">Upload</a>
+            <a class="menu-item" href="#Log-out">Log-out</a>
+            <a class="menu-item" href="#payments">Payment methods</a>
+            <a class="menu-item" href="#orders">Orders</a>
+            <a class="menu-item" href="#devices">Devices</a>
+            <a class="menu-item" href="#settings">Settings</a>
+            <a class="menu-item" href="#help">Help</a>
+    </nav>
+
+    <main class="content">
+        <section class="view" id="profile">
+            <h1>Profile</h1>
+            <p>Your name, photo and contact details.</p>
+        </section>
+        <section class="view" id="Collection" hidden>
+            <h1>Security</h1>
+            <p>Your password and sign-in options.</p>
+        </section>
+        <section class="view" id="Open" hidden>
+            <h1>Notifications</h1>
+            <p>Choose which alerts and emails you get.</p>
+        </section>
+        <section class="view" id="Upload" hidden>
+            <h1>Privacy</h1>
+            <p>Control who can see your information.</p>
+        </section>
+        <section class="view" id="Log-out" hidden>
+            <h1>Billing</h1>
+            <p>Your invoices and billing address.</p>
+        </section>
+        <section class="view" id="payments" hidden>
+            <h1>Payment methods</h1>
+            <p>Cards and accounts you pay with.</p>
+        </section>
+        <section class="view" id="orders" hidden>
+            <h1>Orders</h1>
+            <p>Your past and current orders.</p>
+        </section>
+        <section class="view" id="devices" hidden>
+            <h1>Devices</h1>
+            <p>Phones and computers signed in to your account.</p>
+        </section>
+        <section class="view" id="settings" hidden>
+            <h1>Settings</h1>
+            <p>Language, time zone and display options.</p>
+        </section>
+        <section class="view" id="help" hidden>
+            <h1>Help</h1>
+            <p>Answers to common questions and ways to reach support.</p>
+        </section>
+    </main>
+
+    <script>
+        const views = document.querySelectorAll(".view");
+        const links = document.querySelectorAll(".menu-item");
+
+        // Show the section named in the address bar, or the first one.
+        function showView() {
+            const wanted = location.hash.slice(1);
+            const current = [...views].find(v => v.id === wanted) || views[0];
+
+            views.forEach(v => v.hidden = v !== current);
+            links.forEach(link => {
+                if (link.hash === "#" + current.id) {
+                    link.setAttribute("aria-current", "page");
+                } else {
+                    link.removeAttribute("aria-current");
+                }
+            });
+        }
+
+        window.addEventListener("hashchange", showView);
+        showView();
+    </script>
+</body>
+</html>

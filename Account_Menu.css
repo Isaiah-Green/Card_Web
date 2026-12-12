@@ -1,0 +1,93 @@
+:root {
+    --menu-bg: #646b75;       /* grey behind the menu */
+    --menu-hover: #555c66;
+    --menu-active: #3f454e;
+    --page-bg: #ffffff;
+    --text: #23272e;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    display: flex;
+    gap: 24px;
+    height: 100vh;
+    height: 100dvh;
+    background: var(--page-bg);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+/* Left menu */
+.menu {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    gap: 6px;
+    width: 240px;
+    padding: 14px;
+    overflow-y: auto;
+    background: var(--menu-bg);
+    border-radius: 0 18px 18px 0;    /* rounded on the right side only */
+}
+
+.menu-item {
+    padding: 12px 16px;
+    border-radius: 10px;
+    color: #ffffff;
+    text-decoration: none;
+}
+
+.menu-item:hover {
+    background: var(--menu-hover);
+}
+
+.menu-item[aria-current="page"] {
+    background: var(--menu-active);
+    font-weight: 600;
+}
+
+.menu-item:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: -2px;
+}
+
+/* Right content area */
+.content {
+    flex: 1;
+    min-width: 0;
+    padding: 24px;
+    overflow-y: auto;
+}
+
+.content h1 {
+    margin-bottom: 8px;
+    font-size: 2rem;
+}
+
+/* Small screens: menu moves to the top */
+@media (max-width: 640px) {
+    body {
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .menu {
+        flex-direction: row;
+        width: 100%;
+        overflow-x: auto;
+        border-radius: 0 0 18px 18px;
+    }
+
+    .menu-item {
+        white-space: nowrap;
+    }
+
+    .content {
+        padding: 8px;
+    }
+}
