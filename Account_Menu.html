@@ -26,8 +26,13 @@
             <p>Your name, photo and contact details.</p>
         </section>
         <section class="view" id="Collection" hidden>
-            <h1>Security</h1>
-            <p>Your password and sign-in options.</p>
+            <div class="view-header">
+                <h1>Collection</h1>
+                <button type="button" class="new-button" id="make-new">Make new</button>
+                <input type="file" id="photo-input" accept="image/*" multiple hidden>
+            </div>
+            <p id="collection-message" role="status">No photos yet. Select "Make new" to add some.</p>
+            <ul class="binder" id="binder"></ul>
         </section>
         <section class="view" id="Open" hidden>
             <h1>Notifications</h1>
@@ -63,27 +68,6 @@
         </section>
     </main>
 
-    <script>
-        const views = document.querySelectorAll(".view");
-        const links = document.querySelectorAll(".menu-item");
-
-        // Show the section named in the address bar, or the first one.
-        function showView() {
-            const wanted = location.hash.slice(1);
-            const current = [...views].find(v => v.id === wanted) || views[0];
-
-            views.forEach(v => v.hidden = v !== current);
-            links.forEach(link => {
-                if (link.hash === "#" + current.id) {
-                    link.setAttribute("aria-current", "page");
-                } else {
-                    link.removeAttribute("aria-current");
-                }
-            });
-        }
-
-        window.addEventListener("hashchange", showView);
-        showView();
-    </script>
+    <script src="Card_web.js"></script>
 </body>
 </html>
