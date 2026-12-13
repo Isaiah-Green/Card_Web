@@ -18,15 +18,68 @@ function showView() {
 
 window.addEventListener("hashchange", showView);
 showView();
-// Collection: pick photos, shrink them, and add them as cards.
-const CARD_SIZE = 100;
-const photoInput = document.getElementById("photo-input");
+// Collection: a binder of card slots, each with an optional sleeve behind it.
+const SLOTS_PER_PAGE = 15;    // 3 rows of 5
+const MAX_SIDE = 600;         // longest side of a saved image, in pixels
+
 const binder = document.getElementById("binder");
 const message = document.getElementById("collection-message");
+const photoInput = document.getElementById("photo-input");
+const sleeveInput = document.getElementById("sleeve-input");
+const sleeveButton = document.getElementById("change-sleeve");
+const prevButton = document.getElementById("prev-page");
+const nextButton = document.getElementById("next-page");
+const pageLabel = document.getElementById("page-label");
 
-document.getElementById("make-new").addEventListener("click", () => photoInput.click());
+const cards = [];          // every uploaded picture, in order
+const sleeves = {};        // sleeve image for each slot number
+let page = 0;              // first page is 0
+let pendingSleeve = null;  // picked sleeve image waiting to be placed
 
-// Returns a 100x100 copy of the image. The whole picture is kept, not cropped.
+// A new empty page appears as soon as the last one is full.
+function pageCount() {
+    return Math.floor(cards.length / SLOTS_PER_PAGE) + 1;
+}
+
+function makeImage(className, src, alt) {
+    const image = document.createElement("img");
+    image.className = className;
+    image.src = src;
+    image.alt = alt;
+    return image;
+}
+
+function renderBinder() {
+    binder.replaceChildren();
+    for (let i = 0; i < SLOTS_PER_PAGE; i++) {
+        const number = page * SLOTS_PER_PAGE + i;
+        const slot = document.createElement("li");
+        slot.className = "slot";
+
+        if (sleeves[number]) slot.appendChild(makeImage("sleeve", sleeves[number], ""));
+        const card = cards[number];
+        if (card) slot.appendChild(makeImage("photo", card.src, card.name));
+
+        if (pendingSleeve) {
+            const pick = document.createElement("button");
+            pick.type = "button";
+            pick.className = "slot-pick";
+            pick.setAttribute("aria-label", "Put sleeve on slot " + (number + 1));
+            pick.addEventListener("click", () => {
+                sleeves[number] = pendingSleeve;
+                setPendingSleeve(null);
+            });
+            slot.appendChild(pick);
+        }
+        binder.appendChild(slot);
+    }
+
+    pageLabel.textContent = `Page ${page + 1} of ${pageCount()}`;
+    prevButton.disabled = page === 0;
+    nextButton.disabled = page === pageCount() - 1;
+}
+
+// Returns a smaller copy of the image, keeping its shape.
 async function shrinkImage(file) {
     const url = URL.createObjectURL(file);
     try {
@@ -34,46 +87,446 @@ async function shrinkImage(file) {
         image.src = url;
         await image.decode();
 
+        const scale = Math.min(1, MAX_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
         const canvas = document.createElement("canvas");
-        canvas.width = CARD_SIZE;
-        canvas.height = CARD_SIZE;
-
-        const scale = Math.min(CARD_SIZE / image.naturalWidth, CARD_SIZE / image.naturalHeight);
-        const width = image.naturalWidth * scale;
-        const height = image.naturalHeight * scale;
-        canvas.getContext("2d").drawImage(
-            image, (CARD_SIZE - width) / 2, (CARD_SIZE - height) / 2, width, height
-        );
+        canvas.width = Math.round(image.naturalWidth * scale);
+        canvas.height = Math.round(image.naturalHeight * scale);
+        canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
         return canvas.toDataURL("image/png");
     } finally {
         URL.revokeObjectURL(url);
     }
 }
 
+function showMessage(text) {
+    message.textContent = text;
+    message.hidden = text === "";
+}
+
+function setPendingSleeve(sleeve) {
+    pendingSleeve = sleeve;
+    sleeveButton.textContent = sleeve ? "Cancel" : "Change sleeve";
+    showMessage(sleeve ? "Now click the slot that should get this sleeve." : "");
+    renderBinder();
+}
+
+// Opens the file picker straight away, or cancels a sleeve not yet placed.
+sleeveButton.addEventListener("click", () => {
+    if (pendingSleeve) setPendingSleeve(null);
+    else sleeveInput.click();
+});
+document.getElementById("make-new").addEventListener("click", () => photoInput.click());
+prevButton.addEventListener("click", () => { page--; renderBinder(); });
+nextButton.addEventListener("click", () => { page++; renderBinder(); });
+
+sleeveInput.addEventListener("change", async () => {
+    const file = sleeveInput.files[0];
+    sleeveInput.value = "";
+    if (!file) return;
+
+    try {
+        setPendingSleeve(await shrinkImage(file));
+    } catch {
+        showMessage("Could not open: " + file.name + ". Try a JPG or PNG.");
+    }
+});
+
 photoInput.addEventListener("change", async () => {
     const files = [...photoInput.files];
     photoInput.value = "";    // lets the same photo be picked again
     const failed = [];
+    setPendingSleeve(null);
 
     for (const file of files) {
         try {
-            const picture = document.createElement("img");
-            picture.src = await shrinkImage(file);
-            picture.alt = file.name;
-            picture.width = CARD_SIZE;
-            picture.height = CARD_SIZE;
-
-            const card = document.createElement("li");
-            card.className = "card";
-            card.appendChild(picture);
-            binder.appendChild(card);
+            cards.push({ src: await shrinkImage(file), name: file.name });
+            // Turn to the page that holds the newest card.
+            page = Math.floor((cards.length - 1) / SLOTS_PER_PAGE);
+            renderBinder();
         } catch {
             failed.push(file.name);
         }
     }
 
-    message.textContent = failed.length
-        ? "Could not open: " + failed.join(", ") + ". Try a JPG or PNG."
-        : "";
-    message.hidden = !failed.length && binder.children.length > 0;
+    if (failed.length) showMessage("Could not open: " + failed.join(", ") + ". Try a JPG or PNG.");
 });
+
+renderBinder();
+
+// Card Maker: everything is drawn on a canvas so it can be saved as a PNG.
+{
+    const SCALE = 3;    // makes the PNG three times the size of the layout below
+
+    // Shapes are lists of [x, y] corners, matching the drawn border formats.
+    const box = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+    const TEMPLATES = {
+        banner: {
+            width: 354, height: 326,
+            art: box(4, 30, 346, 252),
+            frames: [box(2, 2, 350, 28), box(4, 30, 346, 252), box(4, 282, 347, 42)],
+            outline: box(2, 2, 350, 322),
+            fills: { title: box(2, 2, 350, 28), bottom: box(4, 282, 347, 42) },
+            areas: { title: box(2, 2, 350, 28), composer: box(4, 282, 347, 42), date: box(4, 282, 347, 42) },
+            text: { title: [177, 16, 330, 18], composer: [94, 303, 160, 14], date: [263, 303, 150, 14] }
+        },
+        plain: {
+            width: 376, height: 358,
+            art: box(2, 2, 372, 354),
+            frames: [box(2, 2, 372, 354)],
+            outline: box(2, 2, 372, 354),
+            fills: {},
+            text: null
+        },
+        hexagon: {
+            width: 392, height: 414,
+            art: [[196, 32], [389, 208], [196, 384], [3, 208]],
+            frames: [
+                [[196, 3], [389, 105], [389, 309], [196, 411], [3, 309], [3, 105]],
+                [[196, 32], [389, 208], [196, 384], [3, 208]]
+            ],
+            outline: [[196, 3], [389, 105], [389, 309], [196, 411], [3, 309], [3, 105]],
+            fills: {},
+            plate: true,    // the title sits in its own little box
+            areas: {
+                title: [[196, 3], [389, 105], [389, 208], [3, 208], [3, 105]],
+                composer: [[3, 208], [389, 208], [389, 309], [196, 411], [3, 309]],
+                date: [[3, 208], [389, 208], [389, 309], [196, 411], [3, 309]]
+            },
+            text: { title: [196, 55, 176, 17], composer: [55, 303, 92, 13], date: [337, 303, 92, 13] }
+        }
+    };
+
+    const canvas = document.getElementById("card-canvas");
+    const artInput = document.getElementById("art-input");
+    const textBox = document.getElementById("card-text");
+    const note = document.getElementById("maker-message");
+    const fields = {
+        title: document.getElementById("card-title"),
+        composer: document.getElementById("card-composer"),
+        date: document.getElementById("card-date")
+    };
+    const hints = { title: "Title", composer: "Composer", date: "Date made" };
+    const draftPack = [];    // saved cards, not released yet
+
+    const colors = {
+        title: document.getElementById("title-color"),
+        bottom: document.getElementById("bottom-color"),
+        text: document.getElementById("text-color")
+    };
+    const shapeColor = document.getElementById("shape-color");
+    const shapeSize = document.getElementById("shape-size");
+    const deleteButton = document.getElementById("delete-shape");
+
+    // Corners of each shape, for a radius of 1. A circle is handled separately.
+    const ring = (count, radius = () => 1) => Array.from({ length: count }, (_, i) => {
+        const angle = -Math.PI / 2 + i * 2 * Math.PI / count;
+        return [Math.cos(angle) * radius(i), Math.sin(angle) * radius(i)];
+    });
+    const SHAPES = {
+        square: box(-0.8, -0.8, 1.6, 1.6),
+        triangle: ring(3),
+        diamond: ring(4),
+        hexagon: ring(6),
+        star: ring(10, i => i % 2 ? 0.45 : 1)
+    };
+
+    let template = TEMPLATES.banner;
+    let art = null;          // the uploaded picture
+    const shapes = [];       // added shapes: { type, x, y, size, color }
+    let selected = null;     // the shape or text being edited
+    let dragging = null;
+    let moved = false;       // stops a drag from also opening the file picker
+
+    function trace(ctx, points) {
+        ctx.beginPath();
+        points.forEach(([x, y]) => ctx.lineTo(x, y));
+        ctx.closePath();
+    }
+
+    function traceShape(ctx, shape) {
+        if (shape.type === "circle") {
+            ctx.beginPath();
+            ctx.arc(shape.x, shape.y, shape.size, 0, 2 * Math.PI);
+        } else {
+            trace(ctx, SHAPES[shape.type].map(([x, y]) => [shape.x + x * shape.size, shape.y + y * shape.size]));
+        }
+    }
+
+    // Where each piece of text is. Each border style remembers its own positions.
+    function textItems(ctx) {
+        if (!template.text) return [];
+        template.positions ??= {};
+        return Object.entries(template.text).map(([name, [x, y, maxWidth, size]]) => {
+            const spot = template.positions[name] ??= { x, y };
+            const value = fields[name].value.trim();
+            ctx.font = `bold ${size}px sans-serif`;
+            const width = Math.min(ctx.measureText(value || hints[name]).width, maxWidth);
+            return { name, spot, value, width, maxWidth, size };
+        });
+    }
+
+    const textBoxAt = (item, x, y) => box(x - item.width / 2, y - item.size / 2 - 2, item.width, item.size + 4);
+
+    // forExport leaves out the grey hints and the selection outline.
+    function draw(target, forExport) {
+        target.width = template.width * SCALE;
+        target.height = template.height * SCALE;
+        const ctx = target.getContext("2d");
+        ctx.scale(SCALE, SCALE);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        const paint = (points, color) => {
+            trace(ctx, points);
+            ctx.fillStyle = color;
+            ctx.fill();
+        };
+
+        // Card body and its sections. Outside the outline stays see-through.
+        paint(template.outline, template === TEMPLATES.hexagon ? colors.bottom.value : "#ffffff");
+        for (const [name, points] of Object.entries(template.fills)) paint(points, colors[name].value);
+
+        const xs = template.art.map(p => p[0]);
+        const ys = template.art.map(p => p[1]);
+        const left = Math.min(...xs), top = Math.min(...ys);
+        const width = Math.max(...xs) - left, height = Math.max(...ys) - top;
+
+        paint(template.art, "#ffffff");
+        if (art) {
+            // Fill the centre shape, trimming whatever hangs over.
+            const fit = Math.max(width / art.naturalWidth, height / art.naturalHeight);
+            const w = art.naturalWidth * fit, h = art.naturalHeight * fit;
+            ctx.save();
+            trace(ctx, template.art);
+            ctx.clip();
+            ctx.drawImage(art, left + (width - w) / 2, top + (height - h) / 2, w, h);
+            ctx.restore();
+        } else if (!forExport) {
+            ctx.fillStyle = "#8a9099";
+            ctx.font = "16px sans-serif";
+            ctx.fillText("Click to add a picture", left + width / 2, top + height / 2);
+        }
+
+        ctx.strokeStyle = "#000000";
+        ctx.lineWidth = 3;
+        ctx.lineJoin = "round";
+        template.frames.forEach(frame => { trace(ctx, frame); ctx.stroke(); });
+
+        // Shapes go over the border but never outside the card.
+        ctx.save();
+        trace(ctx, template.outline);
+        ctx.clip();
+        shapes.forEach(shape => {
+            traceShape(ctx, shape);
+            ctx.fillStyle = shape.color;
+            ctx.fill();
+        });
+        ctx.restore();
+
+        const texts = textItems(ctx);
+        for (const item of texts) {
+            const { x, y } = item.spot;
+            if (template.plate && item.name === "title" && (item.value || !forExport)) {
+                const plate = box(x - item.width / 2 - 12, y - 15, item.width + 24, 30);
+                paint(plate, colors.title.value);
+                ctx.stroke();
+            }
+            if (!item.value && forExport) continue;
+            ctx.fillStyle = item.value ? colors.text.value : "#8a9099";
+            ctx.font = `bold ${item.size}px sans-serif`;
+            ctx.fillText(item.value || hints[item.name], x, y, item.maxWidth);
+        }
+
+        if (forExport || !selected) return;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = "#1d6fe0";
+        ctx.lineWidth = 2;
+        if (selected.type) {
+            traceShape(ctx, selected);
+            ctx.stroke();
+        } else {
+            const item = texts.find(text => text.name === selected.name);
+            if (item) { trace(ctx, textBoxAt(item, item.spot.x, item.spot.y)); ctx.stroke(); }
+        }
+    }
+
+    const redraw = () => draw(canvas, false);
+
+    function exportPng() {
+        const output = document.createElement("canvas");
+        draw(output, true);
+        return output.toDataURL("image/png");
+    }
+
+    function renderDraft() {
+        const list = document.getElementById("draft-pack");
+        list.replaceChildren(...draftPack.map((card, index) => {
+            const item = document.createElement("li");
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.textContent = "Remove";
+            remove.addEventListener("click", () => { draftPack.splice(index, 1); renderDraft(); });
+            item.append(makeImage("", card.png, card.title || "Untitled card"), remove);
+            return item;
+        }));
+        document.getElementById("draft-empty").hidden = draftPack.length > 0;
+    }
+
+    document.querySelectorAll("[data-template]").forEach(button => {
+        button.addEventListener("click", () => {
+            template = TEMPLATES[button.dataset.template];
+            document.querySelectorAll("[data-template]").forEach(other =>
+                other.setAttribute("aria-pressed", other === button));
+            textBox.hidden = !template.text;
+            document.getElementById("card-colors").hidden = !template.text;
+            // Pull back any shape that would now be off the card.
+            shapes.forEach(shape => {
+                if (!inside(template.outline, shape)) {
+                    shape.x = template.width / 2;
+                    shape.y = template.height / 2;
+                }
+            });
+            select(null);
+        });
+    });
+
+    const context = canvas.getContext("2d");
+
+    // Mouse or finger position, in card units.
+    function pointer(event) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+            x: (event.clientX - rect.left) / rect.width * template.width,
+            y: (event.clientY - rect.top) / rect.height * template.height
+        };
+    }
+
+    // isPointInPath expects canvas pixels, so scale the point back up.
+    const inPath = point => context.isPointInPath(point.x * SCALE, point.y * SCALE);
+    function inside(points, point) {
+        trace(context, points);
+        return inPath(point);
+    }
+
+    function select(item) {
+        selected = item;
+        deleteButton.disabled = !item?.type;
+        if (item?.type) {
+            shapeColor.value = item.color;
+            shapeSize.value = item.size;
+        }
+        redraw();
+    }
+
+    canvas.addEventListener("pointerdown", event => {
+        const point = pointer(event);
+        // Text is on top, then the newest shape.
+        const text = textItems(context).find(item => inside(textBoxAt(item, item.spot.x, item.spot.y), point));
+        const shape = !text && [...shapes].reverse().find(s => { traceShape(context, s); return inPath(point); });
+        const spot = text ? text.spot : shape;
+
+        moved = Boolean(spot);
+        select(text ? { name: text.name } : shape || null);
+        if (!spot) return;
+
+        dragging = { text, spot, dx: spot.x - point.x, dy: spot.y - point.y };
+        canvas.setPointerCapture(event.pointerId);
+    });
+
+    canvas.addEventListener("pointermove", event => {
+        if (!dragging) return;
+        const point = pointer(event);
+        const { text, spot } = dragging;
+        const x = point.x + dragging.dx;
+        const y = point.y + dragging.dy;
+
+        // Text must stay in its section; a shape's centre must stay on the card.
+        const allowed = (nx, ny) => text
+            ? textBoxAt(text, nx, ny).every(([cx, cy]) => inside(template.areas[text.name], { x: cx, y: cy }))
+            : inside(template.outline, { x: nx, y: ny });
+
+        // If the full move is blocked, slide along the edge instead.
+        if (allowed(x, y)) Object.assign(spot, { x, y });
+        else if (allowed(x, spot.y)) spot.x = x;
+        else if (allowed(spot.x, y)) spot.y = y;
+        redraw();
+    });
+
+    const stopDragging = () => { dragging = null; };
+    canvas.addEventListener("pointerup", stopDragging);
+    canvas.addEventListener("pointercancel", stopDragging);
+
+    // Clicking an empty part of the centre shape opens the file picker.
+    canvas.addEventListener("click", event => {
+        if (!moved && inside(template.art, pointer(event))) artInput.click();
+    });
+
+    document.querySelectorAll("[data-shape]").forEach(button => {
+        button.addEventListener("click", () => {
+            const shape = {
+                type: button.dataset.shape,
+                x: template.width / 2,
+                y: template.height / 2,
+                size: Number(shapeSize.value),
+                color: shapeColor.value
+            };
+            shapes.push(shape);
+            select(shape);
+        });
+    });
+    shapeColor.addEventListener("input", () => {
+        if (selected?.type) { selected.color = shapeColor.value; redraw(); }
+    });
+    shapeSize.addEventListener("input", () => {
+        if (selected?.type) { selected.size = Number(shapeSize.value); redraw(); }
+    });
+    deleteButton.addEventListener("click", () => {
+        shapes.splice(shapes.indexOf(selected), 1);
+        select(null);
+    });
+    Object.values(colors).forEach(input => input.addEventListener("input", () => redraw()));
+
+    document.getElementById("add-art").addEventListener("click", () => artInput.click());
+
+    artInput.addEventListener("change", async () => {
+        const file = artInput.files[0];
+        artInput.value = "";
+        if (!file) return;
+
+        try {
+            const image = new Image();
+            image.src = await shrinkImage(file);
+            await image.decode();
+            art = image;
+            note.textContent = "";
+            redraw();
+        } catch {
+            note.textContent = "Could not open that file. Try a JPG or PNG.";
+        }
+    });
+
+    Object.values(fields).forEach(field => field.addEventListener("input", redraw));
+
+    document.getElementById("save-card").addEventListener("click", () => {
+        if (!art) {
+            note.textContent = "Add a picture first.";
+            return;
+        }
+        draftPack.push({ png: exportPng(), title: fields.title.value.trim() });
+        renderDraft();
+        note.textContent = "Saved to your draft pack.";
+    });
+
+    document.getElementById("download-card").addEventListener("click", () => {
+        if (!art) {
+            note.textContent = "Add a picture first.";
+            return;
+        }
+        const link = document.createElement("a");
+        link.href = exportPng();
+        link.download = (fields.title.value.trim() || "card") + ".png";
+        link.click();
+    });
+
+    redraw();
+}

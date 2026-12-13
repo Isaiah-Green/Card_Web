@@ -13,7 +13,7 @@
             <a class="menu-item" href="#Open">Open</a>
             <a class="menu-item" href="#Upload">Upload</a>
             <a class="menu-item" href="#Log-out">Log-out</a>
-            <a class="menu-item" href="#payments">Payment methods</a>
+            <a class="menu-item" href="#Make">Card Maker</a>
             <a class="menu-item" href="#orders">Orders</a>
             <a class="menu-item" href="#devices">Devices</a>
             <a class="menu-item" href="#settings">Settings</a>
@@ -24,15 +24,24 @@
         <section class="view" id="profile">
             <h1>Profile</h1>
             <p>Your name, photo and contact details.</p>
-        </section>
+        </section> 
         <section class="view" id="Collection" hidden>
             <div class="view-header">
                 <h1>Collection</h1>
-                <button type="button" class="new-button" id="make-new">Make new</button>
+                <div class="pager">
+                    <button type="button" id="prev-page">Previous</button>
+                    <span id="page-label"></span>
+                    <button type="button" id="next-page">Next</button>
+                </div>
+                <div class="actions">
+                    <button type="button" class="new-button" id="change-sleeve">Change Sleeve</button>
+                    <button type="button" class="new-button" id="make-new">Make new</button>
+                </div>
                 <input type="file" id="photo-input" accept="image/*" multiple hidden>
+                <input type="file" id="sleeve-input" accept="image/*" hidden>
             </div>
             <p id="collection-message" role="status">No photos yet. Select "Make new" to add some.</p>
-            <ul class="binder" id="binder"></ul>
+            <ul class="binder-page" id="binder"></ul>
         </section>
         <section class="view" id="Open" hidden>
             <h1>Notifications</h1>
@@ -46,9 +55,51 @@
             <h1>Billing</h1>
             <p>Your invoices and billing address.</p>
         </section>
-        <section class="view" id="payments" hidden>
-            <h1>Payment methods</h1>
-            <p>Cards and accounts you pay with.</p>
+        <section class="view" id="Make" hidden>
+            <h1>Card Maker</h1>
+            <div class="maker">
+                <div class="maker-stage">
+                    <canvas id="card-canvas" aria-label="Card preview. Click the centre to add a picture."></canvas>
+                </div>
+                <div class="maker-panel">
+                    <p>Border style</p>
+                    <div class="templates">
+                        <button type="button" data-template="banner" aria-pressed="true">Banner</button>
+                        <button type="button" data-template="plain" aria-pressed="false">Plain</button>
+                        <button type="button" data-template="hexagon" aria-pressed="false">Hexagon</button>
+                    </div>
+                    <div id="card-text">
+                        <label>Title <input type="text" id="card-title" maxlength="30"></label>
+                        <label>Composer <input type="text" id="card-composer" maxlength="24"></label>
+                        <label>Date made <input type="date" id="card-date"></label>
+                    </div>
+                    <div id="card-colors">
+                        <label>Title section <input type="color" id="title-color" value="#ffffff"></label>
+                        <label>Bottom / background <input type="color" id="bottom-color" value="#ffffff"></label>
+                        <label>Text <input type="color" id="text-color" value="#000000"></label>
+                    </div>
+                    <p>Add a shape</p>
+                    <div class="shapes">
+                        <button type="button" data-shape="circle">Circle</button>
+                        <button type="button" data-shape="square">Square</button>
+                        <button type="button" data-shape="triangle">Triangle</button>
+                        <button type="button" data-shape="diamond">Diamond</button>
+                        <button type="button" data-shape="hexagon">Hexagon</button>
+                        <button type="button" data-shape="star">Star</button>
+                    </div>
+                    <label class="row">Shape color <input type="color" id="shape-color" value="#f5b700"></label>
+                    <label class="row">Shape size <input type="range" id="shape-size" min="8" max="120" value="30"></label>
+                    <button type="button" class="new-button" id="delete-shape" disabled>Delete shape</button>
+                    <input type="file" id="art-input" accept="image/*" hidden>
+                    <button type="button" class="new-button" id="add-art">Add picture</button>
+                    <button type="button" class="new-button" id="save-card">Save to draft pack</button>
+                    <button type="button" class="new-button" id="download-card">Download PNG</button>
+                    <p id="maker-message" role="status"></p>
+                </div>
+            </div>
+            <h2>Draft pack (not released)</h2>
+            <p id="draft-empty">No cards saved yet.</p>
+            <ul class="draft-pack" id="draft-pack"></ul>
         </section>
         <section class="view" id="orders" hidden>
             <h1>Orders</h1>
