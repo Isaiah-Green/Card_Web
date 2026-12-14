@@ -153,6 +153,20 @@ photoInput.addEventListener("change", async () => {
 
 renderBinder();
 
+// Shared by the Card Maker and the Pack Maker.
+const MAX_PACKS = 5;      // each pack uses one token
+const MIN_CARDS = 10;
+const MAX_CARDS = 30;
+const savedCards = [];    // { id, png, title, packId, rate }
+const packs = [];         // { id, name, cover }
+let nextId = 1;
+
+function createPack(name) {
+    const pack = { id: nextId++, name: name || "Pack " + (packs.length + 1), cover: null };
+    packs.push(pack);
+    return pack;
+}
+
 // Card Maker: everything is drawn on a canvas so it can be saved as a PNG.
 {
     const SCALE = 3;    // makes the PNG three times the size of the layout below
@@ -176,6 +190,15 @@ renderBinder();
             outline: box(2, 2, 372, 354),
             fills: {},
             text: null
+        },
+        cover: {
+            width: 376, height: 358,
+            art: box(2, 2, 372, 354),
+            frames: [box(2, 2, 372, 354)],
+            outline: box(2, 2, 372, 354),
+            fills: {},
+            areas: { name: box(2, 2, 372, 354) },
+            text: { name: [188, 40, 340, 30] }
         },
         hexagon: {
             width: 392, height: 414,
@@ -203,10 +226,10 @@ renderBinder();
     const fields = {
         title: document.getElementById("card-title"),
         composer: document.getElementById("card-composer"),
-        date: document.getElementById("card-date")
+        date: document.getElementById("card-date"),
+        name: document.getElementById("set-name")
     };
-    const hints = { title: "Title", composer: "Composer", date: "Date made" };
-    const draftPack = [];    // saved cards, not released yet
+    const hints = { title: "Title", composer: "Composer", date: "Date made", name: "Set name" };
 
     const colors = {
         title: document.getElementById("title-color"),
@@ -360,17 +383,51 @@ renderBinder();
 
     function renderDraft() {
         const list = document.getElementById("draft-pack");
-        list.replaceChildren(...draftPack.map((card, index) => {
+        list.replaceChildren(...savedCards.map(card => {
             const item = document.createElement("li");
             const remove = document.createElement("button");
             remove.type = "button";
-            remove.textContent = "Remove";
-            remove.addEventListener("click", () => { draftPack.splice(index, 1); renderDraft(); });
+            remove.textContent = "Delete";
+            remove.addEventListener("click", () => {
+                if (card.packId) removeFromPack(card);
+                savedCards.splice(savedCards.indexOf(card), 1);
+                renderDraft();
+                renderPacks();
+            });
             item.append(makeImage("", card.png, card.title || "Untitled card"), remove);
             return item;
         }));
-        document.getElementById("draft-empty").hidden = draftPack.length > 0;
+        document.getElementById("draft-empty").hidden = savedCards.length > 0;
     }
+
+    // Card and pack cover designs are kept apart, so switching loses nothing.
+    let coverMode = false;
+    let parked = { template: TEMPLATES.cover, art: null, shapes: [] };
+
+    document.getElementById("toggle-mode").addEventListener("click", event => {
+        coverMode = !coverMode;
+        const current = { template, art, shapes: shapes.splice(0) };
+        ({ template, art } = parked);
+        shapes.push(...parked.shapes);
+        parked = current;
+
+        event.target.textContent = coverMode ? "Switch to card" : "Switch to pack cover";
+        document.getElementById("maker-mode").textContent =
+            coverMode ? "Designing a pack cover (plain outline)" : "Designing a card";
+        document.querySelector(".templates").hidden = coverMode;
+        document.getElementById("style-label").hidden = coverMode;
+        textBox.hidden = coverMode || !template.text;
+        document.getElementById("pack-fields").hidden = !coverMode;
+        document.getElementById("card-colors").hidden = !template.text;
+        colors.title.parentElement.hidden = coverMode;
+        colors.bottom.parentElement.hidden = coverMode;
+        document.getElementById("save-card").textContent = coverMode ? "Save pack cover" : "Save card";
+        document.getElementById("draft-heading").hidden = coverMode;
+        document.getElementById("draft-pack").hidden = coverMode;
+        document.getElementById("draft-empty").hidden = coverMode || savedCards.length > 0;
+        note.textContent = "";
+        select(null);
+    });
 
     document.querySelectorAll("[data-template]").forEach(button => {
         button.addEventListener("click", () => {
@@ -512,9 +569,29 @@ renderBinder();
             note.textContent = "Add a picture first.";
             return;
         }
-        draftPack.push({ png: exportPng(), title: fields.title.value.trim() });
-        renderDraft();
-        note.textContent = "Saved to your draft pack.";
+        if (!coverMode) {
+            savedCards.push({ id: nextId++, png: exportPng(), title: fields.title.value.trim(), packId: null, rate: 0 });
+            renderDraft();
+            renderPacks();
+            note.textContent = "Card saved.";
+            return;
+        }
+
+        const name = fields.name.value.trim();
+        const target = document.getElementById("cover-target");
+        let pack = packs.find(p => p.id === Number(target.value));
+        if (!name) {
+            note.textContent = "Give the set a name first.";
+        } else if (!pack && packs.length >= MAX_PACKS) {
+            note.textContent = "No pack tokens left. Choose an existing pack or delete one.";
+        } else {
+            pack ??= createPack(name);
+            pack.name = name;
+            pack.cover = exportPng();
+            renderPacks();
+            target.value = pack.id;
+            note.textContent = "Cover saved to " + name + ".";
+        }
     });
 
     document.getElementById("download-card").addEventListener("click", () => {
@@ -524,9 +601,220 @@ renderBinder();
         }
         const link = document.createElement("a");
         link.href = exportPng();
-        link.download = (fields.title.value.trim() || "card") + ".png";
+        link.download = ((coverMode ? fields.name : fields.title).value.trim() || "card") + ".png";
         link.click();
     });
 
     redraw();
 }
+
+// Pack Maker: drag saved cards into packs and set the pull rates.
+const SAVED_PER_PAGE = 15;
+let savedPage = 0;
+let openPackId = null;
+
+const packNote = document.getElementById("pack-message");
+const cardsIn = pack => savedCards.filter(card => card.packId === pack.id);
+const openedPack = () => packs.find(pack => pack.id === openPackId);
+const round = number => Math.round(number * 100) / 100;
+
+// Makes the rates add up to "total", keeping their proportions.
+function scaleRates(cards, total) {
+    const sum = cards.reduce((all, card) => all + card.rate, 0);
+    cards.forEach(card => card.rate = sum > 0 ? card.rate / sum * total : total / cards.length);
+}
+
+// A new card gets an even share; the others shrink to make room.
+function addToPack(card, pack) {
+    const members = cardsIn(pack);
+    if (card.packId) return;
+    if (members.length >= MAX_CARDS) {
+        packNote.textContent = pack.name + " is full (" + MAX_CARDS + " cards).";
+        return;
+    }
+    const count = members.length + 1;
+    scaleRates(members, 100 * (count - 1) / count);
+    card.rate = 100 / count;
+    card.packId = pack.id;
+    openPackId = pack.id;
+    packNote.textContent = "";
+    renderPacks();
+}
+
+function removeFromPack(card) {
+    const pack = packs.find(p => p.id === card.packId);
+    card.packId = null;
+    card.rate = 0;
+    scaleRates(cardsIn(pack), 100);
+}
+
+function makeSlot(src, alt) {
+    const slot = document.createElement("li");
+    slot.className = "slot";
+    if (src) slot.appendChild(makeImage("", src, alt));
+    return slot;
+}
+
+function makeButton(label, onClick) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("aria-label", label);
+    button.addEventListener("click", onClick);
+    return button;
+}
+
+function allowDrop(element, pack) {
+    element.addEventListener("dragover", event => {
+        event.preventDefault();
+        element.classList.add("drag-over");
+    });
+    element.addEventListener("dragleave", () => element.classList.remove("drag-over"));
+    element.addEventListener("drop", event => {
+        event.preventDefault();
+        element.classList.remove("drag-over");
+        const id = Number(event.dataTransfer.getData("text/plain"));
+        const card = savedCards.find(c => c.id === id);
+        const target = pack || openedPack();
+        if (card && target) addToPack(card, target);
+    });
+}
+
+function renderSaved() {
+    const free = savedCards.filter(card => !card.packId);
+    const pages = Math.max(1, Math.ceil(free.length / SAVED_PER_PAGE));
+    savedPage = Math.min(savedPage, pages - 1);
+
+    const slots = [];
+    for (let i = 0; i < SAVED_PER_PAGE; i++) {
+        const card = free[savedPage * SAVED_PER_PAGE + i];
+        const slot = makeSlot(card?.png, card?.title || "Untitled card");
+        if (card) {
+            // Dragging works with a mouse; clicking also works on phones.
+            const button = makeButton("Add " + (card.title || "card") + " to the open pack", () => {
+                const pack = openedPack();
+                if (pack) addToPack(card, pack);
+                else packNote.textContent = "Make or select a pack first.";
+            });
+            button.draggable = true;
+            button.addEventListener("dragstart", event => event.dataTransfer.setData("text/plain", card.id));
+            slot.appendChild(button);
+        }
+        slots.push(slot);
+    }
+    document.getElementById("saved-binder").replaceChildren(...slots);
+    document.getElementById("saved-label").textContent = `Page ${savedPage + 1} of ${pages}`;
+    document.getElementById("saved-prev").disabled = savedPage === 0;
+    document.getElementById("saved-next").disabled = savedPage === pages - 1;
+}
+
+function renderShelf() {
+    const slots = [];
+    for (let i = 0; i < MAX_PACKS; i++) {
+        const pack = packs[i];
+        const slot = makeSlot(pack?.cover, pack?.name);
+        if (pack) {
+            const button = makeButton("Open " + pack.name, () => { openPackId = pack.id; renderPacks(); });
+            if (!pack.cover) button.textContent = pack.name;
+            allowDrop(slot, pack);
+            slot.appendChild(button);
+            slot.classList.toggle("selected", pack.id === openPackId);
+        }
+        slots.push(slot);
+    }
+    document.getElementById("pack-shelf").replaceChildren(...slots);
+}
+
+function renderStatus() {
+    const pack = openedPack();
+    const members = cardsIn(pack);
+    const total = members.reduce((all, card) => all + card.rate, 0);
+    let problem = "";
+    if (members.length < MIN_CARDS) problem = `Add ${MIN_CARDS - members.length} more cards.`;
+    else if (members.some(card => card.rate <= 0)) problem = "Every card needs a rate above 0.";
+    else if (Math.abs(total - 100) > 0.15) problem = "Rates must add up to 100%.";
+    document.getElementById("pack-status").textContent =
+        `${pack.name}: ${members.length} of ${MAX_CARDS} cards, total ${round(total)}%. ` + (problem || "Ready.");
+}
+
+function renderEditor() {
+    const pack = openedPack();
+    document.getElementById("pack-editor").hidden = !pack;
+    if (!pack) return;
+    document.getElementById("edit-name").value = pack.name;
+
+    const members = cardsIn(pack);
+    const slots = [];
+    for (let i = 0; i < Math.max(MIN_CARDS, Math.min(MAX_CARDS, members.length + 1)); i++) {
+        const card = members[i];
+        const item = document.createElement("li");
+        const frame = document.createElement("div");
+        frame.className = "slot";
+        item.appendChild(frame);
+
+        if (card) {
+            frame.appendChild(makeImage("", card.png, card.title || "Untitled card"));
+
+            const rate = document.createElement("label");
+            rate.className = "rate";
+            const input = document.createElement("input");
+            input.type = "number";
+            input.min = "0.01";
+            input.max = "100";
+            input.step = "0.01";
+            input.value = round(card.rate);
+            input.setAttribute("aria-label", "Pull rate for " + (card.title || "card"));
+            input.addEventListener("input", () => { card.rate = Number(input.value); renderStatus(); });
+            rate.append(input, "%");
+
+            const remove = makeButton("Remove from pack", () => { removeFromPack(card); renderPacks(); });
+            remove.className = "remove-card";
+            remove.textContent = "Remove";
+            item.append(rate, remove);
+        }
+        slots.push(item);
+    }
+    document.getElementById("pack-cards").replaceChildren(...slots);
+    renderStatus();
+}
+
+function renderPacks() {
+    const left = MAX_PACKS - packs.length;
+    document.getElementById("tokens").textContent = `Pack tokens left: ${left} of ${MAX_PACKS}`;
+    document.getElementById("new-pack").disabled = left === 0;
+
+    // The "Save cover to" list in the Card Maker.
+    const target = document.getElementById("cover-target");
+    const chosen = target.value;
+    const options = packs.map(pack => new Option(pack.name, pack.id));
+    if (left > 0) options.unshift(new Option("New pack (uses 1 token)", "new"));
+    target.replaceChildren(...options);
+    if (options.some(option => option.value === chosen)) target.value = chosen;
+
+    renderSaved();
+    renderShelf();
+    renderEditor();
+}
+
+document.getElementById("new-pack").addEventListener("click", () => {
+    openPackId = createPack().id;
+    renderPacks();
+});
+document.getElementById("saved-prev").addEventListener("click", () => { savedPage--; renderSaved(); });
+document.getElementById("saved-next").addEventListener("click", () => { savedPage++; renderSaved(); });
+document.getElementById("edit-name").addEventListener("change", event => {
+    openedPack().name = event.target.value.trim() || openedPack().name;
+    renderPacks();
+});
+document.getElementById("even-split").addEventListener("click", () => {
+    const members = cardsIn(openedPack());
+    members.forEach(card => card.rate = 100 / members.length);
+    renderEditor();
+});
+document.getElementById("delete-pack").addEventListener("click", () => {
+    cardsIn(openedPack()).forEach(card => { card.packId = null; card.rate = 0; });
+    packs.splice(packs.indexOf(openedPack()), 1);
+    openPackId = null;
+    renderPacks();
+});
+allowDrop(document.getElementById("pack-cards"));
+renderPacks();

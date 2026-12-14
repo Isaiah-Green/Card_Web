@@ -14,7 +14,7 @@
             <a class="menu-item" href="#Upload">Upload</a>
             <a class="menu-item" href="#Log-out">Log-out</a>
             <a class="menu-item" href="#Make">Card Maker</a>
-            <a class="menu-item" href="#orders">Orders</a>
+            <a class="menu-item" href="#Packs">Pack Maker</a>
             <a class="menu-item" href="#devices">Devices</a>
             <a class="menu-item" href="#settings">Settings</a>
             <a class="menu-item" href="#help">Help</a>
@@ -40,7 +40,7 @@
                 <input type="file" id="photo-input" accept="image/*" multiple hidden>
                 <input type="file" id="sleeve-input" accept="image/*" hidden>
             </div>
-            <p id="collection-message" role="status">No photos yet. Select "Make new" to add some.</p>
+            <p id="collection-message" role="status"></p>
             <ul class="binder-page" id="binder"></ul>
         </section>
         <section class="view" id="Open" hidden>
@@ -57,12 +57,16 @@
         </section>
         <section class="view" id="Make" hidden>
             <h1>Card Maker</h1>
+            <div class="mode-toggle">
+                <button type="button" class="new-button" id="toggle-mode">Switch to pack cover</button>
+                <span id="maker-mode">Designing a card</span>
+            </div>
             <div class="maker">
                 <div class="maker-stage">
                     <canvas id="card-canvas" aria-label="Card preview. Click the centre to add a picture."></canvas>
                 </div>
                 <div class="maker-panel">
-                    <p>Border style</p>
+                    <p id="style-label">Border style</p>
                     <div class="templates">
                         <button type="button" data-template="banner" aria-pressed="true">Banner</button>
                         <button type="button" data-template="plain" aria-pressed="false">Plain</button>
@@ -72,6 +76,10 @@
                         <label>Title <input type="text" id="card-title" maxlength="30"></label>
                         <label>Composer <input type="text" id="card-composer" maxlength="24"></label>
                         <label>Date made <input type="date" id="card-date"></label>
+                    </div>
+                    <div id="pack-fields" hidden>
+                        <label>Set name <input type="text" id="set-name" maxlength="30"></label>
+                        <label>Save cover to <select id="cover-target"></select></label>
                     </div>
                     <div id="card-colors">
                         <label>Title section <input type="color" id="title-color" value="#ffffff"></label>
@@ -97,13 +105,41 @@
                     <p id="maker-message" role="status"></p>
                 </div>
             </div>
-            <h2>Draft pack (not released)</h2>
+            <h2 id="draft-heading">Saved cards (not released)</h2>
             <p id="draft-empty">No cards saved yet.</p>
             <ul class="draft-pack" id="draft-pack"></ul>
         </section>
-        <section class="view" id="orders" hidden>
-            <h1>Orders</h1>
-            <p>Your past and current orders.</p>
+        <section class="view" id="Packs" hidden>
+            <div class="view-header">
+                <h1>Pack Maker</h1>
+                <span id="tokens"></span>
+                <button type="button" class="new-button" id="new-pack">New pack</button>
+            </div>
+            <p id="pack-message" role="status"></p>
+            <div class="pack-maker">
+                <div>
+                    <h2>Saved cards</h2>
+                    <ul class="mini-binder" id="saved-binder"></ul>
+                    <div class="pager">
+                        <button type="button" id="saved-prev">Previous</button>
+                        <span id="saved-label"></span>
+                        <button type="button" id="saved-next">Next</button>
+                    </div>
+                </div>
+                <div>
+                    <h2>Your packs</h2>
+                    <ul class="pack-shelf" id="pack-shelf"></ul>
+                    <div id="pack-editor" hidden>
+                        <div class="pack-tools">
+                            <label>Set name <input type="text" id="edit-name" maxlength="30"></label>
+                            <button type="button" id="even-split">Even split</button>
+                            <button type="button" id="delete-pack">Delete pack</button>
+                        </div>
+                        <p id="pack-status" role="status"></p>
+                        <ul class="pack-cards" id="pack-cards"></ul>
+                    </div>
+                </div>
+            </div>
         </section>
         <section class="view" id="devices" hidden>
             <h1>Devices</h1>

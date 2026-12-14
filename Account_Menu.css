@@ -289,6 +289,134 @@ body {
     cursor: pointer;
 }
 
+[hidden] {
+    display: none !important;
+}
+
+/* Pack Maker and pack cover mode */
+.mode-toggle {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+#pack-fields label {
+    display: block;
+    margin-bottom: 10px;
+}
+
+#pack-fields input,
+#pack-fields select,
+.pack-tools input,
+.rate input {
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid #c4c8cf;
+    border-radius: 8px;
+    font: inherit;
+}
+
+.pack-maker {
+    display: grid;
+    grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
+    gap: 32px;
+    align-items: start;
+}
+
+.mini-binder,
+.pack-shelf,
+.pack-cards {
+    display: grid;
+    gap: 8px;
+    margin: 10px 0;
+    padding: 12px;
+    border: 4px solid #d5d8dd;
+    border-radius: 18px;
+    list-style: none;
+}
+
+.mini-binder {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pack-shelf,
+.pack-cards {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.mini-binder .slot,
+.pack-shelf .slot,
+.pack-cards .slot {
+    aspect-ratio: 1;
+}
+
+.pack-maker .slot button {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    cursor: pointer;
+    font: inherit;
+}
+
+.pack-maker .slot img {
+    inset: 4px;
+    width: calc(100% - 8px);
+    height: calc(100% - 8px);
+    object-fit: contain;
+}
+
+.pack-shelf .selected {
+    border: 3px solid var(--menu-active);
+}
+
+.pack-shelf .slot span {
+    display: block;
+    padding: 4px;
+}
+
+.drag-over {
+    outline: 3px dashed #1d6fe0;
+}
+
+.pack-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px;
+}
+
+.pack-tools button,
+.remove-card {
+    padding: 7px 10px;
+    cursor: pointer;
+}
+
+.rate {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.remove-card {
+    width: 100%;
+    margin-top: 4px;
+}
+
+@media (max-width: 900px) {
+    .pack-maker {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .pack-shelf,
+    .pack-cards {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
 /* Small screens: menu moves to the top */
 @media (max-width: 640px) {
     body {
