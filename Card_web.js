@@ -59,6 +59,14 @@ function renderBinder() {
         if (sleeves[number]) slot.appendChild(makeImage("sleeve", sleeves[number], ""));
         const card = cards[number];
         if (card) slot.appendChild(makeImage("photo", card.src, card.name));
+        if (card?.copies) {
+            // Pulled cards show how many copies you have when you hover over them.
+            slot.tabIndex = 0;
+            const badge = document.createElement("span");
+            badge.className = "copies";
+            badge.textContent = "Copies: " + card.copies;
+            slot.appendChild(badge);
+        }
 
         if (pendingSleeve) {
             const pick = document.createElement("button");
@@ -161,8 +169,21 @@ const savedCards = [];    // { id, png, title, packId, rate }
 const packs = [];         // { id, name, cover }
 let nextId = 1;
 
+// A random 8-digit ID that no other pack has.
+function makeCode() {
+    let code;
+    do {
+        code = String(10000000 + Math.floor(randomUnit() * 90000000));
+    } while (packs.some(pack => pack.code === code));
+    return code;
+}
+
+function randomUnit() {
+    return crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+}
+
 function createPack(name) {
-    const pack = { id: nextId++, name: name || "Pack " + (packs.length + 1), cover: null };
+    const pack = { id: nextId++, code: makeCode(), name: name || "Pack " + (packs.length + 1), cover: null };
     packs.push(pack);
     return pack;
 }
@@ -239,6 +260,7 @@ function createPack(name) {
     const shapeColor = document.getElementById("shape-color");
     const shapeSize = document.getElementById("shape-size");
     const deleteButton = document.getElementById("delete-shape");
+    const zoomInput = document.getElementById("art-zoom");
 
     // Corners of each shape, for a radius of 1. A circle is handled separately.
     const ring = (count, radius = () => 1) => Array.from({ length: count }, (_, i) => {
@@ -255,6 +277,7 @@ function createPack(name) {
 
     let template = TEMPLATES.banner;
     let art = null;          // the uploaded picture
+    const view = { x: 0, y: 0, zoom: 1 };    // how the picture is moved and zoomed
     const shapes = [];       // added shapes: { type, x, y, size, color }
     let selected = null;     // the shape or text being edited
     let dragging = null;
@@ -290,6 +313,21 @@ function createPack(name) {
 
     const textBoxAt = (item, x, y) => box(x - item.width / 2, y - item.size / 2 - 2, item.width, item.size + 4);
 
+    // Where the picture sits. It always covers the whole centre shape, so the
+    // position is limited to how far the picture overhangs.
+    function artFrame() {
+        const xs = template.art.map(p => p[0]);
+        const ys = template.art.map(p => p[1]);
+        const left = Math.min(...xs), top = Math.min(...ys);
+        const width = Math.max(...xs) - left, height = Math.max(...ys) - top;
+        const fit = Math.max(width / art.naturalWidth, height / art.naturalHeight) * view.zoom;
+        const w = art.naturalWidth * fit, h = art.naturalHeight * fit;
+        const reachX = (w - width) / 2, reachY = (h - height) / 2;
+        view.x = Math.min(reachX, Math.max(-reachX, view.x));
+        view.y = Math.min(reachY, Math.max(-reachY, view.y));
+        return { x: left + (width - w) / 2 + view.x, y: top + (height - h) / 2 + view.y, w, h };
+    }
+
     // forExport leaves out the grey hints and the selection outline.
     function draw(target, forExport) {
         target.width = template.width * SCALE;
@@ -317,12 +355,11 @@ function createPack(name) {
         paint(template.art, "#ffffff");
         if (art) {
             // Fill the centre shape, trimming whatever hangs over.
-            const fit = Math.max(width / art.naturalWidth, height / art.naturalHeight);
-            const w = art.naturalWidth * fit, h = art.naturalHeight * fit;
+            const frame = artFrame();
             ctx.save();
             trace(ctx, template.art);
             ctx.clip();
-            ctx.drawImage(art, left + (width - w) / 2, top + (height - h) / 2, w, h);
+            ctx.drawImage(art, frame.x, frame.y, frame.w, frame.h);
             ctx.restore();
         } else if (!forExport) {
             ctx.fillStyle = "#8a9099";
@@ -373,7 +410,10 @@ function createPack(name) {
         }
     }
 
-    const redraw = () => draw(canvas, false);
+    const redraw = () => {
+        canvas.style.cursor = art ? "move" : "pointer";
+        draw(canvas, false);
+    };
 
     function exportPng() {
         const output = document.createElement("canvas");
@@ -402,13 +442,15 @@ function createPack(name) {
 
     // Card and pack cover designs are kept apart, so switching loses nothing.
     let coverMode = false;
-    let parked = { template: TEMPLATES.cover, art: null, shapes: [] };
+    let parked = { template: TEMPLATES.cover, art: null, shapes: [], view: { x: 0, y: 0, zoom: 1 } };
 
     document.getElementById("toggle-mode").addEventListener("click", event => {
         coverMode = !coverMode;
-        const current = { template, art, shapes: shapes.splice(0) };
+        const current = { template, art, shapes: shapes.splice(0), view: { ...view } };
         ({ template, art } = parked);
         shapes.push(...parked.shapes);
+        Object.assign(view, parked.view);
+        zoomInput.value = view.zoom;
         parked = current;
 
         event.target.textContent = coverMode ? "Switch to card" : "Switch to pack cover";
@@ -482,9 +524,17 @@ function createPack(name) {
         const shape = !text && [...shapes].reverse().find(s => { traceShape(context, s); return inPath(point); });
         const spot = text ? text.spot : shape;
 
-        moved = Boolean(spot);
+        moved = false;
         select(text ? { name: text.name } : shape || null);
-        if (!spot) return;
+        if (!spot) {
+            // Dragging the picture itself moves it inside the frame.
+            if (art && inside(template.art, point)) {
+                dragging = { pan: true, startX: point.x, startY: point.y, fromX: view.x, fromY: view.y };
+                canvas.setPointerCapture(event.pointerId);
+            }
+            return;
+        }
+        moved = true;
 
         dragging = { text, spot, dx: spot.x - point.x, dy: spot.y - point.y };
         canvas.setPointerCapture(event.pointerId);
@@ -493,6 +543,15 @@ function createPack(name) {
     canvas.addEventListener("pointermove", event => {
         if (!dragging) return;
         const point = pointer(event);
+
+        if (dragging.pan) {
+            const dx = point.x - dragging.startX, dy = point.y - dragging.startY;
+            if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
+            view.x = dragging.fromX + dx;
+            view.y = dragging.fromY + dy;
+            redraw();
+            return;
+        }
         const { text, spot } = dragging;
         const x = point.x + dragging.dx;
         const y = point.y + dragging.dy;
@@ -515,7 +574,8 @@ function createPack(name) {
 
     // Clicking an empty part of the centre shape opens the file picker.
     canvas.addEventListener("click", event => {
-        if (!moved && inside(template.art, pointer(event))) artInput.click();
+        // With a picture in place, use "Add picture" to swap it.
+        if (!art && !moved && inside(template.art, pointer(event))) artInput.click();
     });
 
     document.querySelectorAll("[data-shape]").forEach(button => {
@@ -537,6 +597,10 @@ function createPack(name) {
     shapeSize.addEventListener("input", () => {
         if (selected?.type) { selected.size = Number(shapeSize.value); redraw(); }
     });
+    zoomInput.addEventListener("input", () => {
+        view.zoom = Number(zoomInput.value);
+        redraw();
+    });
     deleteButton.addEventListener("click", () => {
         shapes.splice(shapes.indexOf(selected), 1);
         select(null);
@@ -555,6 +619,8 @@ function createPack(name) {
             image.src = await shrinkImage(file);
             await image.decode();
             art = image;
+            Object.assign(view, { x: 0, y: 0, zoom: 1 });
+            zoomInput.value = 1;
             note.textContent = "";
             redraw();
         } catch {
@@ -724,16 +790,22 @@ function renderShelf() {
     document.getElementById("pack-shelf").replaceChildren(...slots);
 }
 
+// Says what is stopping a pack from being opened, or "" if it is ready.
+function packProblem(pack) {
+    const members = cardsIn(pack);
+    const total = members.reduce((all, card) => all + card.rate, 0);
+    if (members.length < MIN_CARDS) return `Add ${MIN_CARDS - members.length} more cards.`;
+    if (members.some(card => card.rate <= 0)) return "Every card needs a rate above 0.";
+    if (Math.abs(total - 100) > 0.15) return "Rates must add up to 100%.";
+    return "";
+}
+
 function renderStatus() {
     const pack = openedPack();
     const members = cardsIn(pack);
     const total = members.reduce((all, card) => all + card.rate, 0);
-    let problem = "";
-    if (members.length < MIN_CARDS) problem = `Add ${MIN_CARDS - members.length} more cards.`;
-    else if (members.some(card => card.rate <= 0)) problem = "Every card needs a rate above 0.";
-    else if (Math.abs(total - 100) > 0.15) problem = "Rates must add up to 100%.";
     document.getElementById("pack-status").textContent =
-        `${pack.name}: ${members.length} of ${MAX_CARDS} cards, total ${round(total)}%. ` + (problem || "Ready.");
+        `${pack.name}: ${members.length} of ${MAX_CARDS} cards, total ${round(total)}%. ` + (packProblem(pack) || "Ready.");
 }
 
 function renderEditor() {
@@ -741,6 +813,7 @@ function renderEditor() {
     document.getElementById("pack-editor").hidden = !pack;
     if (!pack) return;
     document.getElementById("edit-name").value = pack.name;
+    document.getElementById("pack-id").textContent = pack.code;
 
     const members = cardsIn(pack);
     const slots = [];
@@ -793,6 +866,7 @@ function renderPacks() {
     renderSaved();
     renderShelf();
     renderEditor();
+    renderLibrary();
 }
 
 document.getElementById("new-pack").addEventListener("click", () => {
@@ -816,5 +890,297 @@ document.getElementById("delete-pack").addEventListener("click", () => {
     openPackId = null;
     renderPacks();
 });
+// Open: browse the packs, then open one.
+const OPENS_PER_DAY = 3;    // pack opens each user gets per day
+const CARDS_PER_OPEN = 5;   // cards pulled from one pack
+
+const librarySearch = document.getElementById("pack-search");
+const libraryMessage = document.getElementById("library-message");
+const opener = document.getElementById("opener");
+const stage = document.getElementById("opener-stage");
+const hint = document.getElementById("opener-hint");
+const skipButton = document.getElementById("opener-skip");
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+// Opens used today (the day changes at midnight UTC). This only remembers the
+// count in this browser; the database will enforce the real limit later.
+const today = () => new Date().toISOString().slice(0, 10);
+let opens = { day: today(), count: 0 };
+try {
+    const saved = JSON.parse(localStorage.getItem("opens"));
+    if (saved?.day === today()) opens = saved;
+} catch { /* no saved count */ }
+
+const opensLeft = () => OPENS_PER_DAY - (opens.day === today() ? opens.count : 0);
+
+function recordOpen() {
+    opens = { day: today(), count: (opens.day === today() ? opens.count : 0) + 1 };
+    try { localStorage.setItem("opens", JSON.stringify(opens)); } catch { /* ignore */ }
+}
+
+function renderLibrary() {
+    document.getElementById("opens-left").textContent =
+        `Opens left today: ${opensLeft()} of ${OPENS_PER_DAY}`;
+
+    const query = librarySearch.value.trim().toLowerCase();
+    const found = packs.filter(pack =>
+        !query || pack.name.toLowerCase().includes(query) || pack.code.includes(query));
+
+    libraryMessage.textContent = !packs.length
+        ? "No packs yet. Make one in Pack Maker."
+        : !found.length ? "Couldn't find pack with that ID or name." : "";
+
+    document.getElementById("library").replaceChildren(...found.map(pack => {
+        const item = document.createElement("li");
+        item.className = "tile-item";
+
+        const tile = makeButton("Open " + pack.name + ", ID " + pack.code, () => tryOpen(pack));
+        tile.className = "tile";
+        tile.classList.toggle("not-ready", Boolean(packProblem(pack)));
+
+        if (pack.cover) {
+            tile.appendChild(makeImage("", pack.cover, ""));
+        } else {
+            const placeholder = document.createElement("div");
+            placeholder.className = "placeholder";
+            placeholder.textContent = pack.name;
+            tile.appendChild(placeholder);
+        }
+
+        const caption = document.createElement("span");
+        caption.className = "tile-caption";
+        const name = document.createElement("strong");
+        name.textContent = pack.name;
+        const code = document.createElement("small");
+        code.textContent = "ID " + pack.code;
+        caption.append(name, code);
+        tile.appendChild(caption);
+
+        item.appendChild(tile);
+        return item;
+    }));
+}
+
+librarySearch.addEventListener("input", renderLibrary);
+
+function tryOpen(pack) {
+    const problem = packProblem(pack);
+    if (problem) {
+        libraryMessage.textContent = `${pack.name} isn't ready to open. ${problem}`;
+    } else if (opensLeft() <= 0) {
+        libraryMessage.textContent = "No opens left today. Come back tomorrow.";
+    } else {
+        libraryMessage.textContent = "";
+        openPack(pack);
+    }
+}
+
+// Picks one card, where each card's chance is its rate.
+function pickCard(members) {
+    const total = members.reduce((all, card) => all + card.rate, 0);
+    let roll = randomUnit() * total;
+    for (const card of members) {
+        roll -= card.rate;
+        if (roll < 0) return card;
+    }
+    return members[members.length - 1];
+}
+
+// The overlay. "session" changes whenever it closes or is skipped, which stops any
+// animation that is still running.
+let session = 0;
+let phase = "closed";    // "animating", "cards", "summary" or "closed"
+let pulled = [];
+let advanceCards = null;
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, reduceMotion.matches ? 0 : ms));
+
+function packFace(pack, className) {
+    const face = document.createElement("div");
+    face.className = "pack-face " + className;
+    if (pack.cover) face.style.backgroundImage = `url("${pack.cover}")`;
+    else face.textContent = pack.name;
+    return face;
+}
+
+function closeOpener() {
+    session++;
+    phase = "closed";
+    advanceCards = null;
+    opener.classList.remove("show");
+    setTimeout(() => {
+        if (!opener.classList.contains("show")) {
+            opener.hidden = true;
+            stage.replaceChildren();
+        }
+    }, reduceMotion.matches ? 0 : 300);
+}
+
+async function openPack(pack) {
+    const mine = ++session;
+    const members = cardsIn(pack);
+    recordOpen();
+
+    // New cards go straight to the Collection (and cannot be put in packs).
+    // A card you already own is not added again; its copy count goes up instead.
+    pulled = Array.from({ length: CARDS_PER_OPEN }, () => {
+        const card = pickCard(members);
+        const owned = cards.find(item => item.sourceId === card.id);
+        if (owned) {
+            owned.copies++;
+            return { card, isNew: false, copies: owned.copies };
+        }
+        cards.push({ src: card.png, name: card.title || "Untitled card", sourceId: card.id, copies: 1 });
+        return { card, isNew: true, copies: 1 };
+    });
+    if (pulled.some(entry => entry.isNew)) page = Math.floor((cards.length - 1) / SLOTS_PER_PAGE);
+    renderBinder();
+    renderLibrary();
+
+    const art = document.createElement("div");
+    art.className = "pack-art enter";
+    const flash = document.createElement("div");
+    flash.className = "flash";
+    art.append(packFace(pack, "bottom"), packFace(pack, "top"), flash);
+    stage.replaceChildren(art);
+
+    phase = "animating";
+    hint.textContent = "";
+    skipButton.textContent = "Skip";
+    opener.hidden = false;
+    void opener.offsetWidth;    // lets the fade-in start from invisible
+    opener.classList.add("show");
+    skipButton.focus();
+
+    await wait(700);
+    if (session !== mine) return;
+    art.classList.replace("enter", "shake");
+    await wait(900);
+    if (session !== mine) return;
+    art.classList.replace("shake", "tear");
+    await wait(800);
+    if (session !== mine) return;
+    showCards(mine);
+}
+
+// One card at a time. Swipe (or click, or use the arrow keys) for the next one.
+function showCards(mine) {
+    phase = "cards";
+    skipButton.textContent = "Skip";
+    let index = 0;
+    let busy = false;
+    const deck = document.createElement("div");
+    deck.className = "deck";
+    stage.replaceChildren(deck);
+
+    // Turn off the browser's own image dragging, which would cancel the swipe.
+    const cardImage = card => {
+        const image = makeImage("", card.png, card.title || "Untitled card");
+        image.draggable = false;
+        return image;
+    };
+
+    function draw() {
+        if (index >= pulled.length) return showSummary();
+        const entry = pulled[index];
+        hint.textContent = `Card ${index + 1} of ${pulled.length}. ` + (entry.isNew
+            ? "New! Added to your Collection."
+            : `Duplicate. You now have ${entry.copies} copies.`);
+        const front = cardImage(entry.card);
+        const behind = pulled[index + 1] && cardImage(pulled[index + 1].card);
+        behind?.classList.add("behind");
+        deck.replaceChildren(...[behind, front].filter(Boolean));
+        enableSwipe(front);
+    }
+
+    async function advance(direction) {
+        if (busy) return;
+        busy = true;
+        const front = deck.lastElementChild;
+        front.style.transition = "transform 0.3s ease-in, opacity 0.3s";
+        front.style.transform = `translateX(${direction * innerWidth}px) rotate(${direction * 25}deg)`;
+        front.style.opacity = 0;
+        await wait(300);
+        if (session !== mine) return;
+        index++;
+        busy = false;
+        draw();
+    }
+
+    function enableSwipe(front) {
+        let startX = null;
+        let distance = 0;
+        front.addEventListener("pointerdown", event => {
+            startX = event.clientX;
+            distance = 0;
+            front.setPointerCapture(event.pointerId);
+            front.style.transition = "none";
+        });
+        front.addEventListener("pointermove", event => {
+            if (startX === null) return;
+            distance = event.clientX - startX;
+            front.style.transform = `translateX(${distance}px) rotate(${distance / 25}deg)`;
+        });
+        front.addEventListener("pointerup", () => {
+            if (startX === null) return;
+            startX = null;
+            // A long swipe or a simple tap goes to the next card.
+            if (Math.abs(distance) > 80 || Math.abs(distance) < 5) {
+                advance(distance < 0 ? -1 : 1);
+            } else {
+                front.style.transition = "transform 0.2s";
+                front.style.transform = "";
+            }
+        });
+        front.addEventListener("pointercancel", () => {
+            startX = null;
+            front.style.transition = "transform 0.2s";
+            front.style.transform = "";
+        });
+    }
+
+    advanceCards = advance;
+    draw();
+}
+
+function showSummary() {
+    phase = "summary";
+    advanceCards = null;
+    const fresh = pulled.filter(entry => entry.isNew).length;
+    const dupes = pulled.length - fresh;
+    hint.textContent = `${fresh} new card${fresh === 1 ? "" : "s"} added to your Collection.` +
+        (dupes ? ` ${dupes} duplicate${dupes === 1 ? " was" : "s were"} counted as copies instead.` : "");
+    skipButton.textContent = "Done";
+
+    const list = document.createElement("ul");
+    list.className = "summary";
+    list.replaceChildren(...pulled.map(entry => {
+        const item = document.createElement("li");
+        const tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = entry.isNew ? "New" : `Duplicate (${entry.copies} copies)`;
+        item.append(makeImage("", entry.card.png, entry.card.title || "Untitled card"), tag);
+        return item;
+    }));
+    stage.replaceChildren(list);
+    skipButton.focus();
+}
+
+skipButton.addEventListener("click", () => {
+    if (phase === "summary") {
+        closeOpener();
+    } else if (phase !== "closed") {
+        session++;    // stops the animation or card flow
+        showSummary();
+    }
+});
+
+document.addEventListener("keydown", event => {
+    if (opener.hidden) return;
+    if (event.key === "Escape") skipButton.click();
+    else if (event.key === "ArrowRight") advanceCards?.(1);
+    else if (event.key === "ArrowLeft") advanceCards?.(-1);
+});
+
 allowDrop(document.getElementById("pack-cards"));
 renderPacks();

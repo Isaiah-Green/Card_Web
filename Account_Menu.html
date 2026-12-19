@@ -44,8 +44,13 @@
             <ul class="binder-page" id="binder"></ul>
         </section>
         <section class="view" id="Open" hidden>
-            <h1>Notifications</h1>
-            <p>Choose which alerts and emails you get.</p>
+            <div class="view-header">
+                <h1>Open</h1>
+                <span id="opens-left"></span>
+                <input type="search" id="pack-search" placeholder="Search by pack ID or name" aria-label="Search packs by ID or name">
+            </div>
+            <p id="library-message" role="status"></p>
+            <ul class="library" id="library"></ul>
         </section>
         <section class="view" id="Upload" hidden>
             <h1>Privacy</h1>
@@ -86,6 +91,8 @@
                         <label>Bottom / background <input type="color" id="bottom-color" value="#ffffff"></label>
                         <label>Text <input type="color" id="text-color" value="#000000"></label>
                     </div>
+                    <label class="row">Picture zoom <input type="range" id="art-zoom" min="1" max="3" step="0.05" value="1"></label>
+                    <p class="hint">Drag the picture on the card to move it.</p>
                     <p>Add a shape</p>
                     <div class="shapes">
                         <button type="button" data-shape="circle">Circle</button>
@@ -135,6 +142,7 @@
                             <button type="button" id="even-split">Even split</button>
                             <button type="button" id="delete-pack">Delete pack</button>
                         </div>
+                        <p class="pack-id">Pack ID: <strong id="pack-id"></strong></p>
                         <p id="pack-status" role="status"></p>
                         <ul class="pack-cards" id="pack-cards"></ul>
                     </div>
@@ -154,6 +162,12 @@
             <p>Answers to common questions and ways to reach support.</p>
         </section>
     </main>
+
+    <div class="opener" id="opener" role="dialog" aria-modal="true" aria-label="Opening a pack" hidden>
+        <div class="opener-stage" id="opener-stage"></div>
+        <p id="opener-hint" role="status"></p>
+        <button type="button" class="new-button" id="opener-skip">Skip</button>
+    </div>
 
     <script src="Card_web.js"></script>
 </body>
